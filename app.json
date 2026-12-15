@@ -8,6 +8,7 @@
     "scheme": "tomei",
     "userInterfaceStyle": "light",
     "ios": {
+      "bundleIdentifier": "br.usp.poli.tomei",
       "icon": "./assets/expo.icon"
     },
     "android": {
@@ -20,7 +21,8 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.CAMERA"
-      ]
+      ],
+      "package": "br.usp.poli.tomei"
     },
     "web": {
       "output": "single",
