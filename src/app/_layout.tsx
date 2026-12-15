@@ -18,8 +18,13 @@ function ControleSplash() {
  * área do outro perfil, nem por link. O index decide para onde mandar.
  */
 function Navegacao() {
-  const { sessao, usuario } = useSessao();
+  const { carregando, sessao, usuario } = useSessao();
   const perfil = sessao ? usuario?.perfil : undefined;
+
+  // Enquanto a sessão carrega, todas as áreas pareceriam proibidas, e quem
+  // recarregasse uma tela interna (ou abrisse um link) cairia no início.
+  // A tela de abertura continua visível até aqui.
+  if (carregando) return null;
 
   return (
     <Stack screenOptions={{ headerShown: false }}>

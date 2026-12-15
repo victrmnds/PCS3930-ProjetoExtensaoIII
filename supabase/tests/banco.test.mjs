@@ -286,6 +286,50 @@ describe('remédios e horários (RF03–RF05, RN07)', () => {
     );
     assert.ok(ativo > 0);
   });
+
+  // O que a tela de remédio faz (src/lib/remedios.ts): editar, mudar e tirar
+  // horário (ativo = false) e arquivar, sempre por update.
+  test('responsável edita, tira horário e arquiva; estranho não muda nada', async () => {
+    await como(RESPONSAVEL);
+    const outro = await novoRemedio(IDOSO, 'Sinvastatina');
+    const [h] = await linhas(
+      `insert into public.horarios (remedio_id, hora, data_inicio) values ($1, '21:00', current_date) returning id`,
+      [outro],
+    );
+    const dosesDoHorario = async () =>
+      (await linhas(`select count(*)::int as n from public.doses where horario_id = $1`, [h.id]))[0].n;
+    assert.ok((await dosesDoHorario()) > 0);
+
+    await como(ESTRANHO);
+    const tentativas = [
+      db.query(`update public.remedios set nome = 'Trocado' where id = $1`, [outro]),
+      db.query(`update public.horarios set ativo = false where id = $1`, [h.id]),
+      db.query(`update public.remedios set arquivado_em = now() where id = $1`, [outro]),
+    ];
+    for (const r of await Promise.all(tentativas)) assert.equal(r.affectedRows, 0);
+
+    await como(RESPONSAVEL);
+    await db.query(
+      `update public.remedios set nome = 'Sinvastatina 20', foto_referencia_path = $2 where id = $1`,
+      [outro, `${IDOSO}/remedios/${outro}.jpg`],
+    );
+    await db.query(`update public.horarios set hora = '22:00' where id = $1`, [h.id]);
+    const horas = await linhas(
+      `select distinct to_char(previsto_para at time zone 'America/Sao_Paulo', 'HH24:MI') as hora
+       from public.doses where horario_id = $1`,
+      [h.id],
+    );
+    assert.deepEqual(horas, [{ hora: '22:00' }]);
+
+    await db.query(`update public.horarios set ativo = false where id = $1`, [h.id]);
+    assert.equal(await dosesDoHorario(), 0);
+
+    await db.query(`update public.remedios set arquivado_em = now() where id = $1`, [outro]);
+    await como(IDOSO);
+    const [arquivado] = await linhas(`select nome, arquivado_em from public.remedios where id = $1`, [outro]);
+    assert.equal(arquivado.nome, 'Sinvastatina 20');
+    assert.ok(arquivado.arquivado_em);
+  });
 });
 
 describe('ciclo da dose (RN02–RN06)', () => {
@@ -427,6 +471,98 @@ describe('fotos (RN07)', () => {
       db.query(`insert into storage.objects (bucket_id, name) values ('fotos', 'qualquer/coisa.jpg')`),
       /row-level security/,
     );
+  });
+});
+
+describe('push dos alertas (RF11)', () => {
+  let remedio;
+  let dosePerdida;
+
+  before(async () => {
+    await como(IDOSO);
+    remedio = await novoRemedio(IDOSO, 'Sinvastatina');
+    await db.query(`insert into public.horarios (remedio_id, hora) values ($1, '20:00')`, [remedio]);
+
+    await comoServidor();
+    [dosePerdida] = await linhas(
+      `insert into public.doses (horario_id, previsto_para)
+       select h.id, now() - interval '40 minutes' from public.horarios h where h.remedio_id = $1
+       returning id`,
+      [remedio],
+    );
+    await db.query(`select public.marcar_doses_perdidas()`);
+  });
+
+  test('cada um cadastra e vê só os próprios aparelhos', async () => {
+    await como(RESPONSAVEL);
+    await db.query(
+      `insert into public.dispositivos (expo_push_token, plataforma) values ('ExponentPushToken[resp]', 'android')`,
+    );
+
+    await como(ESTRANHO);
+    assert.equal((await linhas(`select * from public.dispositivos`)).length, 0);
+    await deveFalhar(
+      db.query(
+        `insert into public.dispositivos (usuario_id, expo_push_token, plataforma)
+         values ($1, 'ExponentPushToken[falso]', 'ios')`,
+        [RESPONSAVEL],
+      ),
+      /row-level security/,
+    );
+    const r = await db.query(`delete from public.dispositivos where expo_push_token = 'ExponentPushToken[resp]'`);
+    assert.equal(r.affectedRows, 0);
+  });
+
+  test('o app não chama a reserva de alertas', async () => {
+    await como(RESPONSAVEL);
+    await deveFalhar(db.query(`select * from public.reservar_alertas_para_push()`), /permission denied/);
+  });
+
+  test('o alerta sai uma vez só, com o nome, a hora local e os aparelhos do responsável', async () => {
+    await comoServidor();
+    const reservados = await linhas(`select * from public.reservar_alertas_para_push()`);
+    assert.equal(reservados.length, 1, 'só o alerta novo e não lido vira push');
+
+    const [{ hora }] = await linhas(
+      `select to_char(previsto_para at time zone 'America/Sao_Paulo', 'HH24:MI') as hora
+       from public.doses where id = $1`,
+      [dosePerdida.id],
+    );
+    const [alerta] = reservados;
+    assert.equal(alerta.dose_id, dosePerdida.id);
+    assert.equal(alerta.idoso_id, IDOSO);
+    assert.equal(alerta.responsavel_id, RESPONSAVEL);
+    assert.equal(alerta.idoso_nome, 'Dona Maria');
+    assert.equal(alerta.remedio_nome, 'Sinvastatina');
+    assert.equal(alerta.hora_prevista, hora);
+    assert.deepEqual(alerta.tokens, ['ExponentPushToken[resp]']);
+
+    assert.equal((await linhas(`select * from public.reservar_alertas_para_push()`)).length, 0);
+    const [{ n }] = await linhas(`select count(*)::int as n from public.alertas where push_enviado_em is null`);
+    assert.equal(n, 0, 'o alerta já lido também foi marcado, para não ser relido');
+  });
+
+  test('alerta antigo ou de vínculo desfeito não vira push', async () => {
+    await comoServidor();
+    const [antiga, semVinculo] = await linhas(
+      `insert into public.doses (horario_id, previsto_para)
+       select h.id, now() - x.atraso
+       from public.horarios h,
+            (values (interval '14 hours', 1), (interval '50 minutes', 2)) as x (atraso, ordem)
+       where h.remedio_id = $1
+       order by x.ordem
+       returning id`,
+      [remedio],
+    );
+    await db.query(
+      `insert into public.alertas (dose_id, responsavel_id, enviado_em) values
+         ($1, $3, now() - interval '13 hours'),
+         ($2, $4, now())`,
+      [antiga.id, semVinculo.id, RESPONSAVEL, ESTRANHO],
+    );
+    assert.equal((await linhas(`select * from public.reservar_alertas_para_push()`)).length, 0);
+    const [{ n }] = await linhas(`select count(*)::int as n from public.alertas where push_enviado_em is null`);
+    assert.equal(n, 0);
   });
 });
 
