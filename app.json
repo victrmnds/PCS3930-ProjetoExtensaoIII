@@ -32,6 +32,30 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
+      ],
+      "expo-sqlite",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "O Tomei usa a câmera para fotografar o remédio na hora de tomar e no cadastro.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "O Tomei usa suas fotos para mostrar a caixa do remédio no cadastro.",
+          "cameraPermission": "O Tomei usa a câmera para fotografar o remédio na hora de tomar e no cadastro.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0B4F9C"
+        }
       ]
     ],
     "experiments": {

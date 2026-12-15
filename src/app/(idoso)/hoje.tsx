@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 
 import { Botao, Tela, Texto } from '@/components/ui';
 import { Cores, Espaco } from '@/constants/tema';
@@ -100,6 +100,8 @@ export default function Hoje() {
         </View>
       ))}
 
+      {/* A ação principal desta tela será "Tomei" (frente B); por isso aqui só há botões secundários. */}
+      <Botao titulo="Quem me acompanha" variante="secundario" onPress={() => router.push('/acompanhantes')} />
       <Botao titulo="Sair" variante="secundario" onPress={sair} />
     </Tela>
   );

@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Session } from '@supabase/supabase-js';
+import type { AuthError, Session } from '@supabase/supabase-js';
 import { createContext, use, useEffect, useState, type PropsWithChildren } from 'react';
 
 import { supabase } from '@/lib/supabase';
@@ -53,12 +53,32 @@ async function buscarUsuario(id: string): Promise<Tabela<'usuarios'> | null> {
   return usuario?.id === id ? usuario : null;
 }
 
-/** Mensagens curtas e sem termos técnicos (RNF08). */
-function mensagemDeErro(mensagem: string) {
-  if (/invalid login credentials/i.test(mensagem)) return 'E-mail ou senha errados.';
-  if (/already registered/i.test(mensagem)) return 'Já existe uma conta com este e-mail.';
-  if (/password/i.test(mensagem)) return 'A senha precisa ter pelo menos 6 letras ou números.';
-  if (/network|fetch/i.test(mensagem)) return 'Sem internet. Tente de novo daqui a pouco.';
+/** Mensagens curtas e sem termos técnicos (RNF08), pelo código de erro do Supabase Auth. */
+const MENSAGENS_AUTH: Partial<Record<NonNullable<AuthError['code']>, string>> = {
+  invalid_credentials: 'E-mail ou senha errados.',
+  user_already_exists: 'Já existe uma conta com este e-mail. Toque em "Já tenho conta".',
+  email_exists: 'Já existe uma conta com este e-mail. Toque em "Já tenho conta".',
+  email_address_invalid: 'Este e-mail não foi aceito. Confira se está certo ou use outro.',
+  weak_password: 'A senha precisa ter pelo menos 6 letras ou números.',
+  email_not_confirmed: 'Falta confirmar o e-mail. Abra o link que enviamos.',
+  over_email_send_rate_limit: 'Muitas contas criadas em pouco tempo. Espere uma hora e tente de novo.',
+  over_request_rate_limit: 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.',
+  signup_disabled: 'A criação de contas está desligada no momento.',
+  email_provider_disabled: 'A criação de contas está desligada no momento.',
+};
+
+function mensagemDeErro(erro: AuthError) {
+  // Ajuda o grupo a investigar: aparece no console do navegador e no terminal do Expo.
+  if (__DEV__) console.warn('[auth]', erro.code, erro.status, erro.message);
+
+  const mensagem = erro.code ? MENSAGENS_AUTH[erro.code] : undefined;
+  if (mensagem) return mensagem;
+  if (erro.name === 'AuthRetryableFetchError' || /network|fetch/i.test(erro.message)) {
+    return 'Sem internet. Tente de novo daqui a pouco.';
+  }
+  if (/database error/i.test(erro.message)) {
+    return 'Não conseguimos criar sua conta agora. Avise quem cuida do app.';
+  }
   return 'Não deu certo. Tente de novo.';
 }
 
@@ -101,7 +121,7 @@ export function SessaoProvider({ children }: PropsWithChildren) {
     usuario,
     async entrar(email, senha) {
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: senha });
-      return error ? mensagemDeErro(error.message) : null;
+      return error ? mensagemDeErro(error) : null;
     },
     async criarConta({ nome, email, senha, perfil, consentimento }) {
       const { data, error } = await supabase.auth.signUp({
@@ -109,7 +129,7 @@ export function SessaoProvider({ children }: PropsWithChildren) {
         password: senha,
         options: { data: { nome: nome.trim(), perfil, consentimento } },
       });
-      if (error) return mensagemDeErro(error.message);
+      if (error) return mensagemDeErro(error);
       // Projeto com confirmação de e-mail ligada: ainda não há sessão.
       if (!data.session) return 'Enviamos um link para o seu e-mail. Abra o link e depois entre.';
       return null;

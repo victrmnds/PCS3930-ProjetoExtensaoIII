@@ -33,13 +33,15 @@ src/app/              rotas (Expo Router)
   _layout.tsx         sessão + Stack.Protected por perfil
   index.tsx           redireciona para a área do perfil
   (entrada)/          entrar, criar-conta (sem login)
-  (idoso)/            área do idoso/cuidador: hoje, ...
-  (responsavel)/      área do responsável: painel, ...
+  (idoso)/            área do idoso/cuidador: hoje, acompanhantes
+  (responsavel)/      área do responsável: painel, vincular
 src/components/ui.tsx Texto, Botao, Campo, Tela — componentes acessíveis
+src/components/tela-*.tsx telas usadas pelos dois perfis (rotas diferentes, mesmo componente)
 src/constants/tema.ts cores, fontes, espaçamentos, altura mínima de toque
 src/domain/           regras de negócio puras (sem React, sem Supabase)
 src/lib/supabase.ts   cliente tipado + caminhos das fotos
 src/lib/sessao.tsx    SessaoProvider / useSessao: login, cadastro, perfil
+src/lib/vinculos.ts   dados do vínculo; padrão para src/lib/*: funções que devolvem { ok, valor } ou { ok: false, mensagem } já em português simples
 src/types/database.ts tipos gerados do banco (não editar; `npm run db:types`)
 src/types/atalhos.ts  Tabela<>, NovaLinha<>, Enum<> sobre os tipos gerados
 supabase/migrations/  esquema, RLS, storage, pg_cron
@@ -81,25 +83,26 @@ Tabelas: `usuarios`, `convites`, `vinculos`, `remedios`, `horarios`, `doses`, `c
 - O iOS guarda no máximo **64 notificações pendentes**: agende só a janela das próximas ~48 h e reagende ao abrir o app.
 - Alarme de verdade (etapa 3, tela cheia, som contínuo) no Android exige biblioteca nativa (por exemplo, Notifee) e **development build**; não funciona no Expo Go. No iOS a etapa 3 vira notificações repetidas. Até lá, use `expo-notifications`.
 - Confirmações offline vão para uma fila local (`expo-sqlite`) e são enviadas quando a internet volta. Use o id da dose como chave, e `confirmado_em` com a hora do aparelho.
-- Use `npx expo install` para adicionar pacotes (ele resolve versões compatíveis com o SDK 58).
+- Já instalados e configurados no `app.json` (textos de permissão em português): `expo-notifications`, `expo-camera`, `expo-image-picker`, `expo-sqlite`. Use `npx expo install` para adicionar outros (ele resolve versões compatíveis com o SDK 58).
 
 ## Estado atual e próximos passos
 
-Pronto: esquema, RLS, storage e pg_cron com testes; login e cadastro com consentimento LGPD; navegação protegida por perfil; telas iniciais "Hoje" (idoso) e "Painel" (responsável), só de leitura.
+Pronto: esquema, RLS, storage e pg_cron com testes; login e cadastro com consentimento LGPD; navegação protegida por perfil; telas iniciais "Hoje" (idoso) e "Painel" (responsável), só de leitura; vínculo por código nos dois perfis ("Quem me acompanha" e "Pessoas que acompanho"), com aviso automático quando a outra pessoa digita o código.
 
 A fazer, em ordem sugerida:
-1. Tela de vínculo (gerar e digitar código), para os dois perfis
-2. Meus remédios + cadastro de remédio com foto e horários (`expo-image-picker`)
-3. Lembretes progressivos locais (`expo-notifications`) + "Daqui a pouco" (RN03)
-4. Confirmação por foto (`expo-camera`) + fila offline
-5. Painel do responsável: doses do dia por status, alertas, histórico com fotos
-6. Push ao responsável: Edge Function que lê `alertas` com `push_enviado_em` nulo e envia pela Expo Push API usando `dispositivos`
-7. Configurações: tamanho da fonte, tempos das etapas, responsáveis vinculados
+1. Meus remédios + cadastro de remédio com foto e horários (`expo-image-picker`)
+2. Lembretes progressivos locais (`expo-notifications`) + "Daqui a pouco" (RN03)
+3. Confirmação por foto (`expo-camera`) + fila offline
+4. Painel do responsável: doses do dia por status, alertas, histórico com fotos
+5. Push ao responsável: Edge Function que lê `alertas` com `push_enviado_em` nulo e envia pela Expo Push API usando `dispositivos`
+6. Configurações: tamanho da fonte, tempos das etapas
 
 Questões em aberto (seção 11 da documentação), que não devem ser decididas no código sem o grupo: foto obrigatória ou opcional (o banco aceita `foto_path` nulo, mas o app exige a foto); tempos de cada etapa (hoje 10 min, configurável); limite de adiamentos (hoje 3); se o alerta ao responsável entra no escopo final. Login hoje é por e-mail e senha; login por telefone/SMS também está em aberto.
+
+Projeto Supabase na nuvem: "Confirm email" está **desligado** para os testes do grupo (o e-mail embutido do Supabase só envia poucos e-mails por hora e o link aponta para `localhost`). Antes da entrega: configurar SMTP próprio (ex.: Resend, Brevo), religar a confirmação e fazer o link abrir o app (`tomei://`). Contas criadas pelo painel do Supabase nascem com perfil `idoso`: crie contas de teste pelo app.
 
 ## Trabalho em grupo
 
 - Um branch por funcionalidade e Pull Request para `main`. Rode `npm run verificar` antes de abrir o PR.
-- Frentes independentes, que podem andar em paralelo (pessoas ou sessões do Claude em worktrees separados): banco/Edge Functions, telas do idoso, telas do responsável. Mudanças em `supabase/migrations/`, `src/types/database.ts` e `src/components/ui.tsx` afetam todos: combine antes e faça PRs pequenos.
+- Frentes independentes, que podem andar em paralelo (pessoas ou sessões do Claude em worktrees separados), divididas por funcionalidade e não por camada: **A** remédios (passo 1), **B** lembrete + confirmação + offline (passos 2 e 3), **C** responsável + push (passos 4 e 5). Navegação nova a partir de "Hoje" ou do "Painel" é um ponto de conflito entre frentes: mexa só no botão da sua. Mudanças em `supabase/migrations/`, `src/types/database.ts` e `src/components/ui.tsx` afetam todos: combine antes e faça PRs pequenos.
 - Nunca commite `.env` nem chaves. `supabase/seed.sql` é só para o banco local.
