@@ -474,6 +474,98 @@ describe('fotos (RN07)', () => {
   });
 });
 
+describe('push dos alertas (RF11)', () => {
+  let remedio;
+  let dosePerdida;
+
+  before(async () => {
+    await como(IDOSO);
+    remedio = await novoRemedio(IDOSO, 'Sinvastatina');
+    await db.query(`insert into public.horarios (remedio_id, hora) values ($1, '20:00')`, [remedio]);
+
+    await comoServidor();
+    [dosePerdida] = await linhas(
+      `insert into public.doses (horario_id, previsto_para)
+       select h.id, now() - interval '40 minutes' from public.horarios h where h.remedio_id = $1
+       returning id`,
+      [remedio],
+    );
+    await db.query(`select public.marcar_doses_perdidas()`);
+  });
+
+  test('cada um cadastra e vê só os próprios aparelhos', async () => {
+    await como(RESPONSAVEL);
+    await db.query(
+      `insert into public.dispositivos (expo_push_token, plataforma) values ('ExponentPushToken[resp]', 'android')`,
+    );
+
+    await como(ESTRANHO);
+    assert.equal((await linhas(`select * from public.dispositivos`)).length, 0);
+    await deveFalhar(
+      db.query(
+        `insert into public.dispositivos (usuario_id, expo_push_token, plataforma)
+         values ($1, 'ExponentPushToken[falso]', 'ios')`,
+        [RESPONSAVEL],
+      ),
+      /row-level security/,
+    );
+    const r = await db.query(`delete from public.dispositivos where expo_push_token = 'ExponentPushToken[resp]'`);
+    assert.equal(r.affectedRows, 0);
+  });
+
+  test('o app não chama a reserva de alertas', async () => {
+    await como(RESPONSAVEL);
+    await deveFalhar(db.query(`select * from public.reservar_alertas_para_push()`), /permission denied/);
+  });
+
+  test('o alerta sai uma vez só, com o nome, a hora local e os aparelhos do responsável', async () => {
+    await comoServidor();
+    const reservados = await linhas(`select * from public.reservar_alertas_para_push()`);
+    assert.equal(reservados.length, 1, 'só o alerta novo e não lido vira push');
+
+    const [{ hora }] = await linhas(
+      `select to_char(previsto_para at time zone 'America/Sao_Paulo', 'HH24:MI') as hora
+       from public.doses where id = $1`,
+      [dosePerdida.id],
+    );
+    const [alerta] = reservados;
+    assert.equal(alerta.dose_id, dosePerdida.id);
+    assert.equal(alerta.idoso_id, IDOSO);
+    assert.equal(alerta.responsavel_id, RESPONSAVEL);
+    assert.equal(alerta.idoso_nome, 'Dona Maria');
+    assert.equal(alerta.remedio_nome, 'Sinvastatina');
+    assert.equal(alerta.hora_prevista, hora);
+    assert.deepEqual(alerta.tokens, ['ExponentPushToken[resp]']);
+
+    assert.equal((await linhas(`select * from public.reservar_alertas_para_push()`)).length, 0);
+    const [{ n }] = await linhas(`select count(*)::int as n from public.alertas where push_enviado_em is null`);
+    assert.equal(n, 0, 'o alerta já lido também foi marcado, para não ser relido');
+  });
+
+  test('alerta antigo ou de vínculo desfeito não vira push', async () => {
+    await comoServidor();
+    const [antiga, semVinculo] = await linhas(
+      `insert into public.doses (horario_id, previsto_para)
+       select h.id, now() - x.atraso
+       from public.horarios h,
+            (values (interval '14 hours', 1), (interval '50 minutes', 2)) as x (atraso, ordem)
+       where h.remedio_id = $1
+       order by x.ordem
+       returning id`,
+      [remedio],
+    );
+    await db.query(
+      `insert into public.alertas (dose_id, responsavel_id, enviado_em) values
+         ($1, $3, now() - interval '13 hours'),
+         ($2, $4, now())`,
+      [antiga.id, semVinculo.id, RESPONSAVEL, ESTRANHO],
+    );
+    assert.equal((await linhas(`select * from public.reservar_alertas_para_push()`)).length, 0);
+    const [{ n }] = await linhas(`select count(*)::int as n from public.alertas where push_enviado_em is null`);
+    assert.equal(n, 0);
+  });
+});
+
 describe('sem login (anon)', () => {
   test('não lê nada nem chama as funções', async () => {
     await como(null);

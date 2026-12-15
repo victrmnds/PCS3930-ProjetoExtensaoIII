@@ -35,17 +35,21 @@ src/app/              rotas (Expo Router)
   index.tsx           redireciona para a área do perfil
   (entrada)/          entrar, criar-conta (sem login)
   (idoso)/            área do idoso/cuidador: hoje, lembrete/[doseId], camera/[doseId], permitir-avisos, acompanhantes, remedios, remedio/[novo|id]
-  (responsavel)/      área do responsável: painel, vincular, idoso/[idosoId]/remedios e remedio/[novo|id]
+  (responsavel)/      área do responsável: painel, vincular
+    idoso/[idosoId]/  pessoa acompanhada: hoje, historico, dose/[doseId] (frente C), remedios e remedio/[novo|id] (frente A); sem _layout
 src/components/ui.tsx Texto, Botao, Campo, Tela — componentes acessíveis
 src/components/controles.tsx Opcao, GrupoOpcoes, Ajuste (− e +), CartaoTocavel — mesmas regras de ui.tsx
 src/components/editor-horario.tsx hora, recorrência, começo e duração de um horário (RF04)
 src/components/tela-*.tsx telas usadas pelos dois perfis (rotas diferentes, mesmo componente)
+src/components/acompanhamento.tsx resumo do dia e cartão de dose das telas do responsável
 src/constants/tema.ts cores, fontes, espaçamentos, altura mínima de toque
 src/domain/           regras de negócio puras (sem React, sem Supabase), testes em *.test.mjs;
                       entre si, importe com a extensão (./doses.ts) para o Node rodar os testes;
                       horarios.ts: hora, datas locais, textos; lembretes.ts: regras do lembrete no aparelho
 src/lib/supabase.ts   cliente tipado + caminhos das fotos
 src/lib/sessao.tsx    SessaoProvider / useSessao: login, cadastro, perfil
+src/lib/acompanhamento.ts doses de hoje, histórico, detalhe com foto e alertas do responsável
+src/lib/push.ts       permissão e token de push do responsável (tabela dispositivos)
 src/lib/vinculos.ts   dados do vínculo; padrão para src/lib/*: funções que devolvem { ok, valor } ou { ok: false, mensagem } já em português simples
 src/lib/remedios.ts   remédios e horários: listar, criar, editar, pausar, arquivar; horários criar, editar, desativar
 src/lib/fotos.ts      câmera/galeria, redução (JPEG, lado maior 1280 px), envio com upsert, links assinados
@@ -56,6 +60,7 @@ src/types/database.ts tipos gerados do banco (não editar; `npm run db:types`)
 src/types/atalhos.ts  Tabela<>, NovaLinha<>, Enum<> sobre os tipos gerados
 supabase/migrations/  esquema, RLS, storage, pg_cron
 supabase/tests/       testes das regras do banco (node:test + PGlite)
+supabase/functions/   Edge Functions (Deno; fora do tsc e do lint do app)
 ```
 
 ## Modelo e regras do banco
@@ -111,9 +116,23 @@ Limites conhecidos: com o app fechado há mais de ~2 dias, a janela agendada aca
 
 Dependências já instaladas e configuradas no `app.json` (textos de permissão em português): `expo-notifications`, `expo-camera`, `expo-image-picker`, `expo-sqlite`, `expo-network` (sincronizar quando a rede volta) e `expo-file-system` (fotos guardadas no aparelho). Também `expo-image-manipulator` (reduz fotos antes do envio; use `enviarFoto` de `src/lib/fotos.ts`). Use `npx expo install` para adicionar outros (ele resolve versões compatíveis com o SDK 58).
 
+## Push ao responsável (RN04, RF11)
+
+Fluxo: `marcar_doses_perdidas()` (pg_cron, a cada minuto) cria os `alertas` → o pg_cron chama a Edge Function `enviar-alertas` por HTTP (pg_net), só quando há alerta com `push_enviado_em` nulo → a função chama `reservar_alertas_para_push()`, envia pela Expo Push API para os tokens de `dispositivos` e apaga tokens que o Expo diz não existirem (`DeviceNotRegistered`). Se o envio falhar por completo, limpa `push_enviado_em` para tentar no minuto seguinte. Alertas lidos, de vínculo desfeito, sem aparelho ou com mais de 12 h não viram push. A mensagem não traz o nome do remédio (aparece na tela bloqueada).
+
+- App: o Painel pergunta se o responsável quer avisos (explicação antes do pedido do sistema) e guarda o token em `dispositivos`; ao sair, apaga o token do aparelho. Tocar no aviso abre o detalhe da dose. Não funciona na web, em simulador nem no Expo Go do Android: precisa de **development build**.
+- `getExpoPushTokenAsync` precisa de `extra.eas.projectId` no `app.json` (`npx eas-cli@latest init`). Sem ele, o Painel simplesmente não oferece os avisos. No Android também são precisas credenciais FCM V1 no EAS; no iOS, conta paga da Apple.
+- Função: `supabase/functions/enviar-alertas/index.ts`, `verify_jwt = false` em `supabase/config.jsonc`; ela própria confere a chave secreta no cabeçalho `apikey`. Usa `SUPABASE_URL` e `SUPABASE_SECRET_KEYS`, que o Supabase já fornece. `EXPO_ACCESS_TOKEN` é opcional (só com "enhanced push security" ligado no Expo).
+- Deploy (uma vez, por quem administra o projeto na nuvem):
+  1. `npx supabase functions deploy enviar-alertas --no-verify-jwt`
+  2. No SQL Editor do Supabase, crie os segredos do Vault: `select vault.create_secret('https://<ref>.supabase.co', 'tomei_url_projeto');` e `select vault.create_secret('<sb_secret_...>', 'tomei_chave_secreta');`
+  3. `npx supabase db push --remote` (aplica `*_alertas_push.sql` e `*_agendamentos_push.sql`) e depois `npm run db:types`
+  4. Opcional: `npx supabase secrets set EXPO_ACCESS_TOKEN=...`
+- Conferir: Supabase > Edge Functions > enviar-alertas > Logs; `select * from cron.job_run_details order by start_time desc limit 5;` e `select * from net._http_response order by created desc limit 5;`.
+
 ## Estado atual e próximos passos
 
-Pronto: esquema, RLS, storage e pg_cron com testes; login e cadastro com consentimento LGPD; navegação protegida por perfil; vínculo por código nos dois perfis ("Quem me acompanha" e "Pessoas que acompanho"), com aviso automático quando a outra pessoa digita o código; "Meus remédios" e cadastro de remédio (RF03–RF05, RF12) nos dois perfis: nome, dosagem, observações, foto da caixa (câmera ou galeria, também na web), horários com recorrência diária, por dias da semana ou a cada N horas, começo e duração; pausar, retomar e excluir (arquiva, com confirmação) — frente A; lembretes progressivos locais com "Daqui a pouco", telas Hoje, Lembrete e Câmera de confirmação, confirmação por foto com fila offline — frente B.
+Pronto: esquema, RLS, storage e pg_cron com testes; login e cadastro com consentimento LGPD; navegação protegida por perfil; vínculo por código nos dois perfis ("Quem me acompanha" e "Pessoas que acompanho"), com aviso automático quando a outra pessoa digita o código; "Meus remédios" e cadastro de remédio (RF03–RF05, RF12) nos dois perfis: nome, dosagem, observações, foto da caixa (câmera ou galeria, também na web), horários com recorrência diária, por dias da semana ou a cada N horas, começo e duração; pausar, retomar e excluir (arquiva, com confirmação) — frente A; lembretes progressivos locais com "Daqui a pouco", telas Hoje, Lembrete e Câmera de confirmação, confirmação por foto com fila offline — frente B; área do responsável (Painel com resumo do dia por pessoa e avisos de remédio não tomado, doses de hoje, histórico de 30 dias, detalhe com foto) e push ao responsável (falta deploy: veja "Push ao responsável") — frente C.
 
 Regras do cadastro decididas no código (ajuste com o grupo se preciso): todo remédio precisa de pelo menos um horário (para parar, pause ou exclua); mudar um horário altera o horário existente (as doses futuras são refeitas pelo banco), tirar um horário o desativa; a data de início é o dia local do aparelho (o `current_date` do banco é UTC).
 
@@ -121,8 +140,7 @@ A fazer, em ordem sugerida:
 1. ~~Meus remédios + cadastro de remédio com foto e horários~~ feito
 2. ~~Lembretes progressivos locais (`expo-notifications`) + "Daqui a pouco" (RN03)~~ feito; falta o alarme de verdade (ver "Lembretes e offline")
 3. ~~Confirmação por foto (`expo-camera`) + fila offline~~ feito
-4. Painel do responsável: doses do dia por status, alertas, histórico com fotos
-5. Push ao responsável: Edge Function que lê `alertas` com `push_enviado_em` nulo e envia pela Expo Push API usando `dispositivos`
+4. ~~Painel do responsável~~ e 5. ~~Push ao responsável~~: feitos (frente C). Falta: deploy da função, `eas init` e testar o push num development build
 6. Configurações: tamanho da fonte, tempos das etapas
 
 Questões em aberto (seção 11 da documentação), que não devem ser decididas no código sem o grupo: foto obrigatória ou opcional (o banco aceita `foto_path` nulo, mas o app exige a foto); tempos de cada etapa (hoje 10 min, configurável); limite de adiamentos (hoje 3); se o alerta ao responsável entra no escopo final. Login hoje é por e-mail e senha; login por telefone/SMS também está em aberto.

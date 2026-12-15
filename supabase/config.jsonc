@@ -465,6 +465,14 @@
     // },
   },
 
+  // Edge Functions chamadas pelo pg_cron com a chave secreta no cabeçalho
+  // "apikey" (não é um JWT): a própria função confere a chave.
+  "functions": {
+    "enviar-alertas": {
+      "verify_jwt": false
+    }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 54327,
