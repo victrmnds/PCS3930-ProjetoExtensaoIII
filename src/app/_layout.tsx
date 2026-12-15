@@ -36,7 +36,9 @@ function useLevarParaAArea(area: Area | null) {
 
   useEffect(() => {
     if (!area || !navegacaoPronta) return;
-    if (areaAtual !== area) {
+    // Telas comuns aos dois perfis (fora das áreas) não contam como área errada.
+    const telaComum = areaAtual === 'configuracoes' && (area === '(idoso)' || area === '(responsavel)');
+    if (areaAtual !== area && !telaComum) {
       router.replace(INICIO_DA_AREA[area]);
     }
   }, [area, areaAtual, navegacaoPronta]);
@@ -80,6 +82,9 @@ function Navegacao() {
       </Stack.Protected>
       <Stack.Protected guard={perfil === 'responsavel'}>
         <Stack.Screen name="(responsavel)" />
+      </Stack.Protected>
+      <Stack.Protected guard={!!perfil}>
+        <Stack.Screen name="configuracoes" />
       </Stack.Protected>
     </Stack>
   );

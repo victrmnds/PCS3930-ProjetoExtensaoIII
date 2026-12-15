@@ -227,6 +227,7 @@ export default function Painel() {
         titulo={pessoas?.length ? 'Gerenciar pessoas' : 'Acompanhar alguém'}
         onPress={() => router.push('/vincular')}
       />
+      <Botao titulo="Configurações" variante="secundario" onPress={() => router.push('/configuracoes')} />
       <Botao titulo="Sair" variante="secundario" onPress={sairDaConta} />
     </Tela>
   );
