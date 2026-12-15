@@ -22,7 +22,8 @@
       "permissions": [
         "android.permission.CAMERA"
       ],
-      "package": "br.usp.poli.tomei"
+      "package": "br.usp.poli.tomei",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "output": "single",
