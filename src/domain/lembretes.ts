@@ -2,13 +2,7 @@
 // Funções puras, sem React nem Supabase: os testes ficam em lembretes.test.mjs.
 // Os imports usam a extensão .ts para o Node rodar os testes direto do fonte.
 
-import {
-  horariosDasEtapas,
-  MAXIMO_ADIAMENTOS,
-  MINUTOS_ADIAMENTO,
-  TOTAL_ETAPAS,
-  type StatusDose,
-} from './doses.ts';
+import { horariosDasEtapas, MAXIMO_ADIAMENTOS, MINUTOS_ADIAMENTO, TOTAL_ETAPAS, type StatusDose } from './doses.ts';
 
 /** O que o lembrete precisa saber de uma dose. */
 export type DoseLembrete = {
@@ -94,21 +88,39 @@ export function atualizacaoDeEtapa(dose: DoseLembrete, minutosPorEtapa: number, 
   return { status, etapaAtual };
 }
 
+/**
+ * Sem alarme de verdade (biblioteca nativa), a etapa 3 insiste com avisos
+ * repetidos ao longo da etapa: este é o número de repetições além do primeiro.
+ */
+export const REPETICOES_DA_ETAPA_FINAL = 2;
+
 export type LembreteAgendado = {
   chave: string;
   doseId: string;
   etapa: number;
+  /** 0 para o aviso da etapa; 1 em diante para as repetições da etapa 3. */
+  repeticao: number;
   em: Date;
 };
 
-/** Identificador da notificação de uma etapa (sem ":" nem "-", que o iOS evita em categorias). */
-export function chaveDoLembrete(doseId: string, etapa: number) {
-  return `tomei_${doseId.replace(/-/g, '')}_${etapa}`;
+/** Identificador da notificação (sem ":" nem "-", que o iOS evita em identificadores). */
+export function chaveDoLembrete(doseId: string, etapa: number, repeticao = 0) {
+  return `tomei_${doseId.replace(/-/g, '')}_${etapa}_${repeticao}`;
+}
+
+/** Todas as notificações que uma dose pode ter agendadas, para cancelar ao confirmar. */
+export function chavesDaDose(doseId: string) {
+  const chaves: string[] = [];
+  for (let etapa = 1; etapa <= TOTAL_ETAPAS; etapa++) {
+    const repeticoes = etapa === TOTAL_ETAPAS ? REPETICOES_DA_ETAPA_FINAL : 0;
+    for (let r = 0; r <= repeticoes; r++) chaves.push(chaveDoLembrete(doseId, etapa, r));
+  }
+  return chaves;
 }
 
 /**
- * Notificações a agendar agora (RNF03): as etapas futuras de cada dose aberta,
- * dentro da janela de 48 h, das mais próximas para as mais distantes, até o
+ * Notificações a agendar agora (RNF03): as etapas futuras de cada dose aberta
+ * (e as repetições da etapa 3), dentro da janela de 48 h, das mais próximas para as mais distantes, até o
  * limite do iOS. As que ficarem de fora entram quando o app reagendar.
  */
 export function lembretesParaAgendar(
@@ -122,12 +134,29 @@ export function lembretesParaAgendar(
   for (const dose of doses) {
     if (!estaAberta(dose)) continue;
     for (const { etapa, em } of horariosDasEtapas(dose.previstoPara, minutosPorEtapa, dose.adiadoAte)) {
-      if (em.getTime() > agora.getTime() && em.getTime() <= fimDaJanela) {
-        lembretes.push({ chave: chaveDoLembrete(dose.id, etapa), doseId: dose.id, etapa, em });
+      const repeticoes = etapa === TOTAL_ETAPAS ? REPETICOES_DA_ETAPA_FINAL : 0;
+      const passo = (minutosPorEtapa * MINUTO) / (repeticoes + 1);
+      for (let repeticao = 0; repeticao <= repeticoes; repeticao++) {
+        const quando = new Date(em.getTime() + repeticao * passo);
+        if (quando.getTime() > agora.getTime() && quando.getTime() <= fimDaJanela) {
+          lembretes.push({
+            chave: chaveDoLembrete(dose.id, etapa, repeticao),
+            doseId: dose.id,
+            etapa,
+            repeticao,
+            em: quando,
+          });
+        }
       }
     }
   }
-  lembretes.sort((a, b) => a.em.getTime() - b.em.getTime() || a.etapa - b.etapa || a.doseId.localeCompare(b.doseId));
+  lembretes.sort(
+    (a, b) =>
+      a.em.getTime() - b.em.getTime() ||
+      a.etapa - b.etapa ||
+      a.repeticao - b.repeticao ||
+      a.doseId.localeCompare(b.doseId),
+  );
   return lembretes.slice(0, limite);
 }
 

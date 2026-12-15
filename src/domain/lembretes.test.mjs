@@ -12,12 +12,14 @@ import {
   adiamentosRestantes,
   atualizacaoDeEtapa,
   chaveDoLembrete,
+  chavesDaDose,
   dosesDoDia,
   escolherProximaDose,
   etapaNoMomento,
   lembretesParaAgendar,
   ordenarFila,
   podeAdiar,
+  REPETICOES_DA_ETAPA_FINAL,
   resultadoDoEnvio,
   statusNoAparelho,
 } from './lembretes.ts';
@@ -97,24 +99,28 @@ describe('atualização de etapa enviada ao servidor', () => {
 });
 
 describe('lembretes a agendar (RNF03)', () => {
-  test('agenda as 3 etapas de uma dose futura', () => {
+  test('agenda as 3 etapas de uma dose futura, com a etapa 3 repetida', () => {
+    assert.equal(REPETICOES_DA_ETAPA_FINAL, 2);
     const lembretes = lembretesParaAgendar([dose({ previstoPara: em(60) })], ETAPA, AGORA);
     assert.deepEqual(
-      lembretes.map((l) => [l.etapa, l.em.getTime()]),
+      lembretes.map((l) => [l.etapa, l.repeticao, Math.round((l.em - AGORA) / 1000)]),
       [
-        [1, em(60).getTime()],
-        [2, em(70).getTime()],
-        [3, em(80).getTime()],
+        [1, 0, 3600],
+        [2, 0, 4200],
+        [3, 0, 4800],
+        [3, 1, 5000],
+        [3, 2, 5200],
       ],
     );
     assert.equal(lembretes[0].chave, chaveDoLembrete(dose().id, 1));
     assert.doesNotMatch(lembretes[0].chave, /[-:]/);
+    assert.deepEqual(new Set(chavesDaDose(dose().id)), new Set(lembretes.map((l) => l.chave)));
   });
 
   test('pula etapas que já passaram, doses fechadas e confirmadas no aparelho', () => {
     const lembretes = lembretesParaAgendar(
       [
-        dose({ id: 'a', previstoPara: em(-15) }),
+        dose({ id: 'a', previstoPara: em(-26) }),
         dose({ id: 'b', status: 'tomada' }),
         dose({ id: 'c', status: 'perdida' }),
         dose({ id: 'd', previstoPara: em(30), confirmadoEmLocal: em(-1) }),
@@ -123,15 +129,15 @@ describe('lembretes a agendar (RNF03)', () => {
       AGORA,
     );
     assert.deepEqual(
-      lembretes.map((l) => `${l.doseId}${l.etapa}`),
-      ['a3'],
+      lembretes.map((l) => `${l.doseId}${l.etapa}.${l.repeticao}`),
+      ['a3.2'],
     );
   });
 
   test('usa adiado_ate como início do ciclo', () => {
     const lembretes = lembretesParaAgendar([dose({ previstoPara: em(-5), adiadoAte: em(5) })], ETAPA, AGORA);
     assert.deepEqual(
-      lembretes.map((l) => l.em.getTime()),
+      lembretes.filter((l) => l.repeticao === 0).map((l) => l.em.getTime()),
       [em(5), em(15), em(25)].map((d) => d.getTime()),
     );
   });
@@ -141,10 +147,10 @@ describe('lembretes a agendar (RNF03)', () => {
       dose({ id: `d${String(i).padStart(2, '0')}`, previstoPara: em(60 * (i + 1)) }),
     );
     doses.push(dose({ id: 'longe', previstoPara: em(49 * 60) }));
-    const lembretes = lembretesParaAgendar(doses, ETAPA, AGORA, 10);
-    assert.equal(lembretes.length, 10);
+    const lembretes = lembretesParaAgendar(doses, ETAPA, AGORA, 12);
+    assert.equal(lembretes.length, 12);
     assert.ok(lembretes.every((l, i) => i === 0 || lembretes[i - 1].em <= l.em));
-    assert.equal(lembretes.at(-1).doseId, 'd03');
+    assert.equal(lembretes.at(-1).doseId, 'd02');
     assert.ok(!lembretesParaAgendar(doses, ETAPA, AGORA, 500).some((l) => l.doseId === 'longe'));
   });
 });
