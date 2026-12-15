@@ -235,10 +235,14 @@ export function ordenarFila<T extends ItemDaFila>(itens: T[]) {
 }
 
 /**
- * Resultado de uma tentativa de inserir a confirmação. A chave única em
- * confirmacoes.dose_id (23505) quer dizer que ela já chegou antes: sucesso.
+ * Resultado de uma tentativa de inserir a confirmação:
+ * - sem erro, ou 23505 (chave única em confirmacoes.dose_id): ela já tinha chegado antes;
+ * - 23503: a dose não existe mais no servidor (o horário mudou antes do envio), então
+ *   não há onde registrar;
+ * - qualquer outro erro: tentar de novo depois (sem internet, sessão vencida...).
  */
-export function resultadoDoEnvio(codigoDoErro: string | null | undefined): 'enviado' | 'tentar_depois' {
+export function resultadoDoEnvio(codigoDoErro: string | null | undefined): 'enviado' | 'descartar' | 'tentar_depois' {
   if (!codigoDoErro || codigoDoErro === '23505') return 'enviado';
+  if (codigoDoErro === '23503') return 'descartar';
   return 'tentar_depois';
 }

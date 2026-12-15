@@ -223,6 +223,7 @@ describe('fila offline (RNF04)', () => {
   test('confirmação que já existe no servidor conta como enviada', () => {
     assert.equal(resultadoDoEnvio(null), 'enviado');
     assert.equal(resultadoDoEnvio('23505'), 'enviado');
+    assert.equal(resultadoDoEnvio('23503'), 'descartar');
     assert.equal(resultadoDoEnvio('42501'), 'tentar_depois');
     assert.equal(resultadoDoEnvio('PGRST301'), 'tentar_depois');
   });
