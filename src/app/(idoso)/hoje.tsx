@@ -101,6 +101,7 @@ export default function Hoje() {
       ))}
 
       {/* A ação principal desta tela será "Tomei" (frente B); por isso aqui só há botões secundários. */}
+      <Botao titulo="Meus remédios" variante="secundario" onPress={() => router.push('/remedios')} />
       <Botao titulo="Quem me acompanha" variante="secundario" onPress={() => router.push('/acompanhantes')} />
       <Botao titulo="Sair" variante="secundario" onPress={sair} />
     </Tela>

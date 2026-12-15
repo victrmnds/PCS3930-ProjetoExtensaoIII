@@ -33,15 +33,20 @@ src/app/              rotas (Expo Router)
   _layout.tsx         sessão + Stack.Protected por perfil
   index.tsx           redireciona para a área do perfil
   (entrada)/          entrar, criar-conta (sem login)
-  (idoso)/            área do idoso/cuidador: hoje, acompanhantes
-  (responsavel)/      área do responsável: painel, vincular
+  (idoso)/            área do idoso/cuidador: hoje, acompanhantes, remedios, remedio/[novo|id]
+  (responsavel)/      área do responsável: painel, vincular, idoso/[idosoId]/remedios e remedio/[novo|id]
 src/components/ui.tsx Texto, Botao, Campo, Tela — componentes acessíveis
+src/components/controles.tsx Opcao, GrupoOpcoes, Ajuste (− e +), CartaoTocavel — mesmas regras de ui.tsx
+src/components/editor-horario.tsx hora, recorrência, começo e duração de um horário (RF04)
 src/components/tela-*.tsx telas usadas pelos dois perfis (rotas diferentes, mesmo componente)
 src/constants/tema.ts cores, fontes, espaçamentos, altura mínima de toque
-src/domain/           regras de negócio puras (sem React, sem Supabase)
+src/domain/           regras de negócio puras (sem React, sem Supabase); horarios.ts: hora, datas locais, textos
 src/lib/supabase.ts   cliente tipado + caminhos das fotos
 src/lib/sessao.tsx    SessaoProvider / useSessao: login, cadastro, perfil
 src/lib/vinculos.ts   dados do vínculo; padrão para src/lib/*: funções que devolvem { ok, valor } ou { ok: false, mensagem } já em português simples
+src/lib/remedios.ts   remédios e horários: listar, criar, editar, pausar, arquivar; horários criar, editar, desativar
+src/lib/fotos.ts      câmera/galeria, redução (JPEG, lado maior 1280 px), envio com upsert, links assinados
+src/lib/navegacao.ts  voltarOu(destino): volta, ou vai ao destino se a tela foi aberta direto
 src/types/database.ts tipos gerados do banco (não editar; `npm run db:types`)
 src/types/atalhos.ts  Tabela<>, NovaLinha<>, Enum<> sobre os tipos gerados
 supabase/migrations/  esquema, RLS, storage, pg_cron
@@ -83,14 +88,16 @@ Tabelas: `usuarios`, `convites`, `vinculos`, `remedios`, `horarios`, `doses`, `c
 - O iOS guarda no máximo **64 notificações pendentes**: agende só a janela das próximas ~48 h e reagende ao abrir o app.
 - Alarme de verdade (etapa 3, tela cheia, som contínuo) no Android exige biblioteca nativa (por exemplo, Notifee) e **development build**; não funciona no Expo Go. No iOS a etapa 3 vira notificações repetidas. Até lá, use `expo-notifications`.
 - Confirmações offline vão para uma fila local (`expo-sqlite`) e são enviadas quando a internet volta. Use o id da dose como chave, e `confirmado_em` com a hora do aparelho.
-- Já instalados e configurados no `app.json` (textos de permissão em português): `expo-notifications`, `expo-camera`, `expo-image-picker`, `expo-sqlite`. Use `npx expo install` para adicionar outros (ele resolve versões compatíveis com o SDK 58).
+- Já instalados e configurados no `app.json` (textos de permissão em português): `expo-notifications`, `expo-camera`, `expo-image-picker`, `expo-sqlite`. Também `expo-image-manipulator` (reduz fotos antes do envio; use `enviarFoto` de `src/lib/fotos.ts`). Use `npx expo install` para adicionar outros (ele resolve versões compatíveis com o SDK 58).
 
 ## Estado atual e próximos passos
 
-Pronto: esquema, RLS, storage e pg_cron com testes; login e cadastro com consentimento LGPD; navegação protegida por perfil; telas iniciais "Hoje" (idoso) e "Painel" (responsável), só de leitura; vínculo por código nos dois perfis ("Quem me acompanha" e "Pessoas que acompanho"), com aviso automático quando a outra pessoa digita o código.
+Pronto: esquema, RLS, storage e pg_cron com testes; login e cadastro com consentimento LGPD; navegação protegida por perfil; telas iniciais "Hoje" (idoso) e "Painel" (responsável), só de leitura; vínculo por código nos dois perfis ("Quem me acompanha" e "Pessoas que acompanho"), com aviso automático quando a outra pessoa digita o código; "Meus remédios" e cadastro de remédio (RF03–RF05, RF12) nos dois perfis: nome, dosagem, observações, foto da caixa (câmera ou galeria, também na web), horários com recorrência diária, por dias da semana ou a cada N horas, começo e duração; pausar, retomar e excluir (arquiva, com confirmação). O idoso abre por "Meus remédios" em "Hoje"; o responsável, pela rota `/idoso/[idosoId]/remedios` (falta ligar no "Painel", frente C).
+
+Regras do cadastro decididas no código (ajuste com o grupo se preciso): todo remédio precisa de pelo menos um horário (para parar, pause ou exclua); mudar um horário altera o horário existente (as doses futuras são refeitas pelo banco), tirar um horário o desativa; a data de início é o dia local do aparelho (o `current_date` do banco é UTC).
 
 A fazer, em ordem sugerida:
-1. Meus remédios + cadastro de remédio com foto e horários (`expo-image-picker`)
+1. ~~Meus remédios + cadastro de remédio com foto e horários~~ (pronto)
 2. Lembretes progressivos locais (`expo-notifications`) + "Daqui a pouco" (RN03)
 3. Confirmação por foto (`expo-camera`) + fila offline
 4. Painel do responsável: doses do dia por status, alertas, histórico com fotos
