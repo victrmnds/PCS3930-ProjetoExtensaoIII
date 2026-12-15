@@ -286,6 +286,50 @@ describe('remédios e horários (RF03–RF05, RN07)', () => {
     );
     assert.ok(ativo > 0);
   });
+
+  // O que a tela de remédio faz (src/lib/remedios.ts): editar, mudar e tirar
+  // horário (ativo = false) e arquivar, sempre por update.
+  test('responsável edita, tira horário e arquiva; estranho não muda nada', async () => {
+    await como(RESPONSAVEL);
+    const outro = await novoRemedio(IDOSO, 'Sinvastatina');
+    const [h] = await linhas(
+      `insert into public.horarios (remedio_id, hora, data_inicio) values ($1, '21:00', current_date) returning id`,
+      [outro],
+    );
+    const dosesDoHorario = async () =>
+      (await linhas(`select count(*)::int as n from public.doses where horario_id = $1`, [h.id]))[0].n;
+    assert.ok((await dosesDoHorario()) > 0);
+
+    await como(ESTRANHO);
+    const tentativas = [
+      db.query(`update public.remedios set nome = 'Trocado' where id = $1`, [outro]),
+      db.query(`update public.horarios set ativo = false where id = $1`, [h.id]),
+      db.query(`update public.remedios set arquivado_em = now() where id = $1`, [outro]),
+    ];
+    for (const r of await Promise.all(tentativas)) assert.equal(r.affectedRows, 0);
+
+    await como(RESPONSAVEL);
+    await db.query(
+      `update public.remedios set nome = 'Sinvastatina 20', foto_referencia_path = $2 where id = $1`,
+      [outro, `${IDOSO}/remedios/${outro}.jpg`],
+    );
+    await db.query(`update public.horarios set hora = '22:00' where id = $1`, [h.id]);
+    const horas = await linhas(
+      `select distinct to_char(previsto_para at time zone 'America/Sao_Paulo', 'HH24:MI') as hora
+       from public.doses where horario_id = $1`,
+      [h.id],
+    );
+    assert.deepEqual(horas, [{ hora: '22:00' }]);
+
+    await db.query(`update public.horarios set ativo = false where id = $1`, [h.id]);
+    assert.equal(await dosesDoHorario(), 0);
+
+    await db.query(`update public.remedios set arquivado_em = now() where id = $1`, [outro]);
+    await como(IDOSO);
+    const [arquivado] = await linhas(`select nome, arquivado_em from public.remedios where id = $1`, [outro]);
+    assert.equal(arquivado.nome, 'Sinvastatina 20');
+    assert.ok(arquivado.arquivado_em);
+  });
 });
 
 describe('ciclo da dose (RN02–RN06)', () => {
