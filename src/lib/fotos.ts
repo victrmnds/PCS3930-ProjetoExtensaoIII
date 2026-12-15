@@ -95,3 +95,15 @@ export async function linkDaFoto(caminho: string): Promise<string | null> {
   if (error) return null;
   return data.signedUrl;
 }
+
+/** Vários links de uma vez (para listas). Caminho → link; os que falharem ficam de fora. */
+export async function linksDasFotos(caminhos: string[]): Promise<Record<string, string>> {
+  if (caminhos.length === 0) return {};
+  const { data, error } = await supabase.storage.from('fotos').createSignedUrls(caminhos, VALIDADE_LINK_S);
+  if (error) return {};
+  const links: Record<string, string> = {};
+  for (const item of data) {
+    if (item.path && item.signedUrl && !item.error) links[item.path] = item.signedUrl;
+  }
+  return links;
+}
