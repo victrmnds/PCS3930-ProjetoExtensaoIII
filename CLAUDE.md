@@ -19,7 +19,8 @@ npm run verificar      # typecheck + lint + testes do banco; rode antes de dar a
 npm run test:db        # só os testes do banco (PGlite em memória, sem Docker)
 npm run db:start       # Supabase local (precisa de Docker Desktop)
 npm run db:reset       # recria o banco local com migrações + supabase/seed.sql
-npm run db:types       # regenera src/types/database.ts a partir do banco local
+npm run db:types       # regenera src/types/database.ts a partir do projeto na nuvem
+npx supabase db push --remote   # aplica migrações novas no projeto na nuvem
 npx supabase migration new <nome_em_snake_case>   # nova migração
 ```
 
@@ -39,7 +40,8 @@ src/constants/tema.ts cores, fontes, espaçamentos, altura mínima de toque
 src/domain/           regras de negócio puras (sem React, sem Supabase)
 src/lib/supabase.ts   cliente tipado + caminhos das fotos
 src/lib/sessao.tsx    SessaoProvider / useSessao: login, cadastro, perfil
-src/types/database.ts tipos do banco (formato do supabase gen types)
+src/types/database.ts tipos gerados do banco (não editar; `npm run db:types`)
+src/types/atalhos.ts  Tabela<>, NovaLinha<>, Enum<> sobre os tipos gerados
 supabase/migrations/  esquema, RLS, storage, pg_cron
 supabase/tests/       testes das regras do banco (node:test + PGlite)
 ```
@@ -62,7 +64,7 @@ Tabelas: `usuarios`, `convites`, `vinculos`, `remedios`, `horarios`, `doses`, `c
 3. O Supabase dá `execute` a `anon` em toda função nova. Em cada função, faça `revoke execute ... from public, anon` e conceda só o necessário.
 4. Funções `security definer` sempre com `set search_path = ''` e nomes qualificados (`public.tabela`).
 5. Nas políticas, use `(select auth.uid())`, não `auth.uid()` direto (desempenho).
-6. Depois de mudar o esquema, atualize `src/types/database.ts`. Com o banco local rodando, use `npm run db:types`; sem ele, edite à mão no mesmo formato.
+6. Depois de aplicar uma migração no projeto (`npx supabase db push --remote`), rode `npm run db:types` (ou `npm run db:types:local` com o banco local) e commite o `src/types/database.ts` gerado. Não edite esse arquivo à mão.
 7. A migração `*_agendamentos.sql` (pg_cron) não roda no PGlite. Teste as funções que ela chama diretamente.
 
 ## Acessibilidade e linguagem (RNF01, RNF02, RNF08)

@@ -33,7 +33,7 @@ Contas de teste: `idoso@tomei.test` e `responsavel@tomei.test`, senha `tomei123`
 
 1. Crie um projeto em [supabase.com](https://supabase.com) (o plano gratuito basta).
 2. `npx supabase login` e `npx supabase link --project-ref <id-do-projeto>`.
-3. `npx supabase db push` para aplicar as migrações.
+3. `npx supabase db push --remote` para aplicar as migrações (sem `--remote`, a CLI tenta o banco local).
 4. Em *Project Settings > API Keys*, copie a URL e a Publishable key para o `.env`.
 5. Para testes em grupo, considere desligar *Confirm email* em *Authentication > Sign In / Providers*.
 

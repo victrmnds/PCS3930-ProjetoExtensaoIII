@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { createContext, use, useEffect, useState, type PropsWithChildren } from 'react';
 
 import { supabase } from '@/lib/supabase';
-import type { Enum, Tabela } from '@/types/database';
+import type { Enum, Tabela } from '@/types/atalhos';
 
 type DadosCadastro = {
   nome: string;

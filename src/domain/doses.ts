@@ -1,7 +1,7 @@
 // Regras do lembrete progressivo (seção 7 da documentação).
 // Valores marcados como "proposta" ainda dependem da validação com idosos.
 
-import type { Enum } from '@/types/database';
+import type { Enum } from '@/types/atalhos';
 
 export type StatusDose = Enum<'status_dose'>;
 
