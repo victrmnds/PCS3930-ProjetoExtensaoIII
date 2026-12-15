@@ -432,6 +432,19 @@ export type Database = {
         Returns: number
       }
       pode_acessar_idoso: { Args: { p_idoso: string }; Returns: boolean }
+      reservar_alertas_para_push: {
+        Args: { p_limite?: number }
+        Returns: {
+          alerta_id: string
+          dose_id: string
+          hora_prevista: string
+          idoso_id: string
+          idoso_nome: string
+          remedio_nome: string
+          responsavel_id: string
+          tokens: string[]
+        }[]
+      }
       uuid_ou_nulo: { Args: { p_texto: string }; Returns: string }
     }
     Enums: {
