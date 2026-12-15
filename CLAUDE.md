@@ -32,7 +32,8 @@ Contas do seed (só banco local): `idoso@tomei.test` e `responsavel@tomei.test`,
 ```
 src/app/              rotas (Expo Router)
   _layout.tsx         sessão + Stack.Protected por perfil
-  index.tsx           redireciona para a área do perfil
+  index.tsx           vazio; o _layout leva cada perfil à sua área
+  configuracoes.tsx   tamanho da letra e tempo entre avisos (os dois perfis)
   (entrada)/          entrar, criar-conta (sem login)
   (idoso)/            área do idoso/cuidador: hoje, lembrete/[doseId], camera/[doseId], permitir-avisos, acompanhantes, remedios, remedio/[novo|id]
   (responsavel)/      área do responsável: painel, vincular
@@ -141,7 +142,7 @@ A fazer, em ordem sugerida:
 2. ~~Lembretes progressivos locais (`expo-notifications`) + "Daqui a pouco" (RN03)~~ feito; falta o alarme de verdade (ver "Lembretes e offline")
 3. ~~Confirmação por foto (`expo-camera`) + fila offline~~ feito
 4. ~~Painel do responsável~~ e 5. ~~Push ao responsável~~: feitos (frente C). Falta: deploy da função, `eas init` e testar o push num development build
-6. Configurações: tamanho da fonte, tempos das etapas
+6. ~~Configurações: tamanho da fonte, tempos das etapas~~ feito (`/configuracoes`, tela comum aos dois perfis; o tempo entre avisos só aparece para o idoso)
 
 Questões em aberto (seção 11 da documentação), que não devem ser decididas no código sem o grupo: foto obrigatória ou opcional (o banco aceita `foto_path` nulo, mas o app exige a foto); tempos de cada etapa (hoje 10 min, configurável); limite de adiamentos (hoje 3); se o alerta ao responsável entra no escopo final. Login hoje é por e-mail e senha; login por telefone/SMS também está em aberto.
 

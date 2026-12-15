@@ -163,6 +163,7 @@ export default function Hoje() {
 
       <Botao titulo="Meus remédios" variante="secundario" onPress={() => router.push('/remedios')} />
       <Botao titulo="Quem me acompanha" variante="secundario" onPress={() => router.push('/acompanhantes')} />
+      <Botao titulo="Configurações" variante="secundario" onPress={() => router.push('/configuracoes')} />
       <Botao titulo="Sair" variante="secundario" onPress={sairDaConta} carregando={saindo} />
     </Tela>
   );
