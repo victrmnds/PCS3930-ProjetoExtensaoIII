@@ -15,12 +15,23 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AlturaToque, Cores, EscalaFonte, Espaco, FamiliaFonte, Fonte, LarguraMaxima } from '@/constants/tema';
+import {
+  AlturaToque,
+  Cores,
+  EscalaFonte,
+  Espaco,
+  FamiliaFonte,
+  Fonte,
+  LarguraMaxima,
+  type TamanhoFonte,
+} from '@/constants/tema';
 import { useSessao } from '@/lib/sessao';
 
 function useEscala() {
   const { usuario } = useSessao();
-  return EscalaFonte[usuario?.tamanho_fonte ?? 'grande'];
+  // A coluna é text com check no banco; o tipo gerado é string.
+  const tamanho = usuario?.tamanho_fonte;
+  return tamanho && tamanho in EscalaFonte ? EscalaFonte[tamanho as TamanhoFonte] : EscalaFonte.grande;
 }
 
 type TextoProps = TextProps & {

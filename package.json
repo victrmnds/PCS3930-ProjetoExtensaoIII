@@ -49,7 +49,8 @@
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
-    "db:types": "supabase gen types typescript --local --schema public > src/types/database.ts"
+    "db:types": "supabase gen types typescript --remote --schema public > src/types/database.ts",
+    "db:types:local": "supabase gen types typescript --local --schema public > src/types/database.ts"
   },
   "private": true
 }

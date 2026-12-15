@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Botao, Campo, Tela, Texto } from '@/components/ui';
 import { AlturaToque, Cores, Espaco } from '@/constants/tema';
 import { useSessao } from '@/lib/sessao';
-import type { Enum } from '@/types/database';
+import type { Enum } from '@/types/atalhos';
 
 type Perfil = Enum<'perfil_usuario'>;
 
