@@ -45,6 +45,8 @@ const PREFIXO = 'tomei_';
 
 /** Dados que vão dentro de cada notificação, para saber qual dose abrir. */
 export type DadosDoLembrete = {
+  /** Distingue dos avisos de push do responsável (tipo 'alerta', src/lib/push.ts da frente C). */
+  tipo: 'lembrete';
   doseId: string;
   etapa: number;
   /** Resume horário e texto: se mudar, a notificação é refeita. */
@@ -146,7 +148,7 @@ export function abrirAjustes() {
 function lerDados(notificacao: Notifications.Notification | Notifications.NotificationRequest): DadosDoLembrete | null {
   const pedido = 'request' in notificacao ? notificacao.request : notificacao;
   const dados = pedido.content.data as Partial<DadosDoLembrete> | null | undefined;
-  return typeof dados?.doseId === 'string' ? (dados as DadosDoLembrete) : null;
+  return dados?.tipo === 'lembrete' && typeof dados.doseId === 'string' ? (dados as DadosDoLembrete) : null;
 }
 
 /**
@@ -180,7 +182,7 @@ export async function reagendarLembretes(doses: DoseGuardada[], minutosPorEtapa:
   }
 
   for (const l of desejados.values()) {
-    const dados: DadosDoLembrete = { doseId: l.doseId, etapa: l.etapa, assinatura: l.assinatura };
+    const dados: DadosDoLembrete = { tipo: 'lembrete', doseId: l.doseId, etapa: l.etapa, assinatura: l.assinatura };
     const final = l.etapa === TOTAL_ETAPAS;
     try {
       await Notifications.scheduleNotificationAsync({

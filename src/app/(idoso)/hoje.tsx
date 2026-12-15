@@ -2,117 +2,189 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 
+import { CartaoDose, COR_STATUS, formatarHora } from '@/components/cartao-dose';
 import { Botao, Tela, Texto } from '@/components/ui';
 import { Cores, Espaco } from '@/constants/tema';
-import { ROTULO_STATUS, type StatusDose } from '@/domain/doses';
+import { podeConfirmar } from '@/domain/doses';
+import { dosesDoDia, escolherProximaDose, statusNoAparelho } from '@/domain/lembretes';
+import { useDoses } from '@/lib/doses-do-idoso';
+import { abrirAjustes, LEMBRETES_DISPONIVEIS, situacaoDaPermissao, type SituacaoDaPermissao } from '@/lib/lembretes';
 import { useSessao } from '@/lib/sessao';
-import { supabase } from '@/lib/supabase';
 
-type DoseDoDia = {
-  id: string;
-  previstoPara: Date;
-  status: StatusDose;
-  nome: string;
-  dosagem: string;
-};
+/** A explicação dos avisos abre sozinha uma vez por uso do app. */
+let jaExplicouAvisos = false;
 
-const COR_STATUS: Record<StatusDose, 'texto' | 'sucesso' | 'alerta' | 'erro'> = {
-  pendente: 'texto',
-  atrasada: 'alerta',
-  tomada: 'sucesso',
-  tomada_com_atraso: 'sucesso',
-  perdida: 'erro',
-};
+const fotos = (n: number) => (n === 1 ? '1 foto' : `${n} fotos`);
 
-const formatarHora = (d: Date) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+function mesmoDia(a: Date, b: Date) {
+  return a.toDateString() === b.toDateString();
+}
+
+function abrirLembrete(doseId: string) {
+  router.push({ pathname: '/lembrete/[doseId]', params: { doseId } });
+}
 
 /**
- * Tela "Hoje" (seção 8): lista do dia com status. Esqueleto — falta a próxima
- * dose em destaque, o botão "Tomei" com câmera e o cache offline.
+ * Tela "Hoje" (seção 8; RF09): a próxima dose em destaque com "Tomei" como
+ * única ação principal e a lista do dia com o status de cada dose. Lê do
+ * aparelho, então funciona sem internet (RNF03, RNF04).
  */
 export default function Hoje() {
   const { usuario, sair } = useSessao();
-  const [doses, setDoses] = useState<DoseDoDia[] | null>(null);
-  const [erro, setErro] = useState(false);
+  const { doses, agora, minutosPorEtapa, conectado, naoEnviadas, sincronizarAgora, prepararSaida } = useDoses();
+  const [permissao, setPermissao] = useState<SituacaoDaPermissao | null>(null);
+  const [fotosParaPerder, setFotosParaPerder] = useState(0);
+  const [saindo, setSaindo] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
-      if (!usuario) return;
+      sincronizarAgora();
+      if (!LEMBRETES_DISPONIVEIS) return;
       let ativo = true;
-      const inicio = new Date();
-      inicio.setHours(0, 0, 0, 0);
-      const fim = new Date(inicio);
-      fim.setDate(fim.getDate() + 1);
-
-      supabase
-        .rpc('gerar_doses', { p_idoso: usuario.id })
-        .then(() =>
-          supabase
-            .from('doses')
-            .select('id, previsto_para, status, horarios(remedios(nome, dosagem))')
-            .eq('idoso_id', usuario.id)
-            .gte('previsto_para', inicio.toISOString())
-            .lt('previsto_para', fim.toISOString())
-            .order('previsto_para'),
-        )
-        .then(({ data, error }) => {
+      situacaoDaPermissao()
+        .then((situacao) => {
           if (!ativo) return;
-          setErro(!!error);
-          setDoses(
-            (data ?? []).map((d) => ({
-              id: d.id,
-              previstoPara: new Date(d.previsto_para),
-              status: d.status,
-              nome: d.horarios?.remedios?.nome ?? 'Remédio',
-              dosagem: d.horarios?.remedios?.dosagem ?? '',
-            })),
-          );
-        });
-
+          setPermissao(situacao);
+          if (situacao === 'perguntar' && !jaExplicouAvisos) {
+            jaExplicouAvisos = true;
+            router.push('/permitir-avisos');
+          }
+        })
+        .catch(() => {});
       return () => {
         ativo = false;
       };
-    }, [usuario]),
+    }, [sincronizarAgora]),
   );
+
+  async function sairDaConta() {
+    setSaindo(true);
+    // Segundo toque depois do aviso: sai mesmo com fotos não enviadas.
+    const restantes = await prepararSaida(fotosParaPerder > 0);
+    if (restantes > 0) {
+      setFotosParaPerder(restantes);
+      setSaindo(false);
+      return;
+    }
+    await sair();
+  }
+
+  const doDia = doses ? dosesDoDia(doses, agora) : [];
+  const proxima = doses ? escolherProximaDose(doses, minutosPorEtapa, agora) : null;
+  const statusProxima = proxima ? statusNoAparelho(proxima, minutosPorEtapa, agora) : null;
 
   return (
     <Tela>
       <Texto tipo="titulo">Olá, {usuario?.nome}</Texto>
-      <Texto tipo="destaque">Seus remédios de hoje</Texto>
 
-      {erro ? <Texto cor="erro">Sem internet. Tente de novo daqui a pouco.</Texto> : null}
-      {doses?.length === 0 ? <Texto>Nenhum remédio para hoje.</Texto> : null}
+      {conectado === false ? (
+        <Texto cor="alerta" role="alert">
+          Sem internet agora. O que você marcar fica guardado no celular.
+        </Texto>
+      ) : null}
+      {naoEnviadas > 0 ? (
+        <Texto cor="textoSecundario">
+          {fotos(naoEnviadas)} ainda {naoEnviadas === 1 ? 'vai ser enviada' : 'vão ser enviadas'} quando a internet
+          voltar.
+        </Texto>
+      ) : null}
 
-      {doses?.map((dose) => (
-        <View
-          key={dose.id}
-          style={estilos.cartao}
-          accessible
-          accessibilityLabel={`${formatarHora(dose.previstoPara)}, ${dose.nome}, ${ROTULO_STATUS[dose.status]}`}>
-          <Texto tipo="titulo">{formatarHora(dose.previstoPara)}</Texto>
-          <Texto tipo="destaque" negrito>
-            {dose.nome}
-          </Texto>
-          <Texto cor="textoSecundario">{dose.dosagem}</Texto>
-          <Texto negrito cor={COR_STATUS[dose.status]}>
-            {ROTULO_STATUS[dose.status]}
-          </Texto>
+      {LEMBRETES_DISPONIVEIS && (permissao === 'negado' || permissao === 'perguntar') ? (
+        <View style={estilos.aviso} accessible={false}>
+          <Texto negrito>Os avisos estão desligados.</Texto>
+          <Texto>Sem eles, o celular não avisa na hora do remédio.</Texto>
+          <Botao
+            titulo="Ligar os avisos"
+            variante="secundario"
+            onPress={() => (permissao === 'negado' ? abrirAjustes() : router.push('/permitir-avisos'))}
+          />
         </View>
-      ))}
+      ) : null}
 
-      {/* A ação principal desta tela será "Tomei" (frente B); por isso aqui só há botões secundários. */}
+      {doses === null ? <Texto>Carregando…</Texto> : null}
+
+      {proxima && statusProxima ? (
+        <>
+          <View
+            style={[estilos.destaque, statusProxima === 'atrasada' && estilos.destaqueAgora]}
+            accessible
+            accessibilityLabel={`${statusProxima === 'atrasada' ? 'Hora de tomar' : 'Próximo remédio'}: ${
+              proxima.nome
+            }${proxima.dosagem ? `, ${proxima.dosagem}` : ''}, às ${formatarHora(proxima.previstoPara)}${
+              mesmoDia(proxima.previstoPara, agora) ? '' : ', amanhã'
+            }`}>
+            <Texto tipo="destaque" negrito cor={COR_STATUS[statusProxima]}>
+              {statusProxima === 'atrasada' ? 'Hora de tomar' : 'Próximo remédio'}
+            </Texto>
+            <Texto tipo="titulo">
+              {mesmoDia(proxima.previstoPara, agora) ? '' : 'Amanhã, '}
+              {formatarHora(proxima.previstoPara)}
+            </Texto>
+            <Texto tipo="titulo">{proxima.nome}</Texto>
+            {proxima.dosagem ? <Texto tipo="destaque">{proxima.dosagem}</Texto> : null}
+          </View>
+          <Botao
+            titulo="Tomei"
+            onPress={() => router.push({ pathname: '/camera/[doseId]', params: { doseId: proxima.id } })}
+          />
+        </>
+      ) : doses !== null ? (
+        <Texto tipo="destaque">Nenhum remédio para tomar agora.</Texto>
+      ) : null}
+
+      {doDia.length > 0 ? <Texto tipo="destaque">Remédios de hoje</Texto> : null}
+      {doDia.map((dose) => {
+        const status = statusNoAparelho(dose, minutosPorEtapa, agora);
+        const tocavel = podeConfirmar(status) && dose.id !== proxima?.id;
+        return (
+          <CartaoDose
+            key={dose.id}
+            hora={dose.previstoPara}
+            nome={dose.nome}
+            dosagem={dose.dosagem}
+            status={status}
+            onPress={tocavel ? () => abrirLembrete(dose.id) : undefined}
+          />
+        );
+      })}
+
+      {!LEMBRETES_DISPONIVEIS ? (
+        <Texto tipo="pequeno" cor="textoSecundario">
+          Os avisos na hora do remédio aparecem só no app do celular.
+        </Texto>
+      ) : null}
+
+      {fotosParaPerder > 0 ? (
+        <Texto cor="erro" role="alert">
+          Ainda há {fotos(fotosParaPerder)} sem enviar. Conecte à internet antes de sair. Para sair mesmo assim e perder
+          as fotos, toque em “Sair” de novo.
+        </Texto>
+      ) : null}
+
       <Botao titulo="Quem me acompanha" variante="secundario" onPress={() => router.push('/acompanhantes')} />
-      <Botao titulo="Sair" variante="secundario" onPress={sair} />
+      <Botao titulo="Sair" variante="secundario" onPress={sairDaConta} carregando={saindo} />
     </Tela>
   );
 }
 
 const estilos = StyleSheet.create({
-  cartao: {
+  destaque: {
+    borderWidth: 3,
+    borderColor: Cores.primaria,
+    borderRadius: 16,
+    padding: Espaco.quatro,
+    gap: Espaco.dois,
+    backgroundColor: Cores.fundoElemento,
+  },
+  destaqueAgora: {
+    borderColor: Cores.alerta,
+    borderWidth: 4,
+  },
+  aviso: {
     borderWidth: 2,
-    borderColor: Cores.borda,
+    borderColor: Cores.alerta,
     borderRadius: 16,
     padding: Espaco.tres,
-    gap: Espaco.um,
+    gap: Espaco.dois,
   },
 });
